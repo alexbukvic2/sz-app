@@ -1,0 +1,54 @@
+openapi: 3.0.3
+info:
+  title: sz-app API
+  version: 0.1.0
+  description: API za aplikaciju stambenih zajednica. Jedini ugovor između backenda, mobilne aplikacije i web panela (ADR 0003).
+  license:
+    name: All rights reserved
+    url: https://github.com/alexbukvic2/sz-app
+servers:
+  - url: /
+    description: Poslovni endpointi idu pod /api/v1, a /health je u korenu.
+tags:
+  - name: system
+    description: Stanje servisa.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Stanje servisa i veze sa bazom
+      description: Proverava vezu sa bazom (SELECT 1, timeout 1s). Ne koristiti kao container healthcheck koji okida restart.
+      tags: [system]
+      security: []
+      responses:
+        "200":
+          description: Servis i baza rade.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+                database: ok
+        "503":
+          description: Baza nije dostupna.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: degraded
+                database: unavailable
+components:
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: string
+          enum: [ok, unavailable]

@@ -7,6 +7,13 @@
 - Merge je uvek squash. Grana se briše posle merge-a.
 - PR ne ide u `main` dok CI ne prođe.
 
+## Kada je posao gotov
+
+- Feature je gotov kad radi lokalno kroz `make dev`, a seed podaci pokrivaju njegove slučajeve.
+- Integracioni testovi za novo ponašanje prolaze.
+- Sekcija *Testing* u PR-u navodi koje seed korisnike i scenarije je neko ručno isprobao.
+- CI pokreće `migrate up` i seed na praznoj bazi; seed koji se ne slaže sa migracijama obara build.
+
 ## Commit poruke
 
 [Conventional Commits](https://www.conventionalcommits.org/), na engleskom, sa oblašću kao scope:
