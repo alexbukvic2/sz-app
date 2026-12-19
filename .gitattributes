@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.jar binary
+# Generisani kod: skuplja se u diff-ovima na GitHub-u
+**/gen/** linguist-generated=true

@@ -1,0 +1,46 @@
+# OS / editori
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Tajne
+.env
+.env.*
+!.env.example
+*.pem
+*.p8
+*.p12
+*.keystore
+*.jks
+google-services.json
+GoogleService-Info.plist
+
+# Go
+backend/bin/
+*.test
+*.out
+coverage.*
+
+# Kotlin / Gradle / Android
+.gradle/
+build/
+local.properties
+.kotlin/
+*.apk
+*.aab
+
+# Xcode / iOS
+mobile/iosApp/**/xcuserdata/
+mobile/iosApp/Pods/
+DerivedData/
+*.xcuserstate
+
+# Node / web
+node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Deploy
+deploy/data/
+deploy/backups/
