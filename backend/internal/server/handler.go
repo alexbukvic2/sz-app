@@ -8,5 +8,5 @@ import (
 
 // Handler wires the strict server into a standard net/http handler.
 func Handler(s *Server) http.Handler {
-	return api.HandlerFromMux(api.NewStrictHandler(s, nil), http.NewServeMux())
+	return api.Handler(api.NewStrictHandler(s, nil))
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/alexbukvic2/sz-app/backend/internal/db"
+	"github.com/alexbukvic2/sz-app/backend/internal/gen/api"
 	dbgen "github.com/alexbukvic2/sz-app/backend/internal/gen/db"
 	"github.com/alexbukvic2/sz-app/backend/internal/server"
 )
@@ -58,7 +59,7 @@ func TestHealth(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	t.Run("database up", func(t *testing.T) {
-		assertHealth(t, srv.URL, http.StatusOK, "ok", "ok")
+		assertHealth(t, srv.URL, http.StatusOK, api.Health{Status: api.HealthStatusOk, Database: api.HealthDatabaseOk})
 	})
 
 	t.Run("database down", func(t *testing.T) {
@@ -67,14 +68,14 @@ func TestHealth(t *testing.T) {
 			t.Fatalf("stop postgres: %v", err)
 		}
 		start := time.Now()
-		assertHealth(t, srv.URL, http.StatusServiceUnavailable, "degraded", "unavailable")
+		assertHealth(t, srv.URL, http.StatusServiceUnavailable, api.Health{Status: api.HealthStatusDegraded, Database: api.HealthDatabaseUnavailable})
 		if elapsed := time.Since(start); elapsed > server.HealthTimeout+time.Second {
 			t.Errorf("health took %s, want about %s at most", elapsed, server.HealthTimeout)
 		}
 	})
 }
 
-func assertHealth(t *testing.T, baseURL string, wantCode int, wantStatus, wantDatabase string) {
+func assertHealth(t *testing.T, baseURL string, wantCode int, want api.Health) {
 	t.Helper()
 	resp, err := http.Get(baseURL + "/health")
 	if err != nil {
@@ -85,14 +86,11 @@ func assertHealth(t *testing.T, baseURL string, wantCode int, wantStatus, wantDa
 	if resp.StatusCode != wantCode {
 		t.Errorf("status code = %d, want %d", resp.StatusCode, wantCode)
 	}
-	var body struct {
-		Status   string `json:"status"`
-		Database string `json:"database"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	var got api.Health
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode body: %v", err)
 	}
-	if body.Status != wantStatus || body.Database != wantDatabase {
-		t.Errorf("body = %+v, want status=%q database=%q", body, wantStatus, wantDatabase)
+	if got != want {
+		t.Errorf("body = %+v, want %+v", got, want)
 	}
 }

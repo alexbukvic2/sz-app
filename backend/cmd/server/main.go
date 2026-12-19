@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/alexbukvic2/sz-app/backend/internal/db"
 	dbgen "github.com/alexbukvic2/sz-app/backend/internal/gen/db"
 	"github.com/alexbukvic2/sz-app/backend/internal/server"
@@ -71,12 +73,12 @@ func migrate(ctx context.Context, dbURL, cmd string) error {
 		}
 		slog.Info("migrations applied", "count", n)
 	case "status":
-		lines, err := db.MigrationStatus(ctx, pool)
+		statuses, err := db.MigrationStatus(ctx, pool)
 		if err != nil {
 			return err
 		}
-		for _, l := range lines {
-			fmt.Println(l)
+		for _, s := range statuses {
+			fmt.Printf("%-8s %s\n", s.State, s.Source.Path)
 		}
 	default:
 		return errors.New(usage)
@@ -92,9 +94,9 @@ func serve(ctx context.Context, dbURL string) error {
 
 	// The server starts even when the database is down: /health then reports
 	// 503 instead of the process exiting in a restart loop.
-	pool, err := db.NewPool(ctx, dbURL)
+	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
-		return err
+		return fmt.Errorf("open pool: %w", err)
 	}
 	defer pool.Close()
 

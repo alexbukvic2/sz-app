@@ -2,18 +2,14 @@ name: backend
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "backend/**"
       - "api/**"
       - "Makefile"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
-    paths:
-      - "backend/**"
-      - "api/**"
-      - "Makefile"
-      - ".github/workflows/backend.yml"
+    paths: *paths
 
 permissions:
   contents: read
@@ -43,9 +39,6 @@ jobs:
 
       - name: Lint
         run: make lint
-
-      - name: Build
-        run: cd backend && go build ./...
 
       - name: Test
         run: make test
