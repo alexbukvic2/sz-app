@@ -4,8 +4,9 @@
 //	server migrate up      apply pending migrations
 //	server migrate status  list migrations and their state
 //
-// Configuration comes from the environment only: DATABASE_URL (required) and
-// PORT (default 8080).
+// Configuration comes from the environment only: DATABASE_URL (required),
+// PORT (default 8080) and LOG_LEVEL (debug, info, warn or error; default
+// info). An unknown LOG_LEVEL stops the server before it starts.
 package main
 
 import (
@@ -24,14 +25,19 @@ import (
 
 	"github.com/alexbukvic2/sz-app/backend/internal/db"
 	dbgen "github.com/alexbukvic2/sz-app/backend/internal/gen/db"
+	"github.com/alexbukvic2/sz-app/backend/internal/logging"
 	"github.com/alexbukvic2/sz-app/backend/internal/server"
 )
 
 const usage = "usage: server [migrate up|migrate status]"
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	slog.SetDefault(logger)
+	level, err := logging.ParseLevel(os.Getenv("LOG_LEVEL"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	slog.SetDefault(slog.New(logging.NewHandler(os.Stdout, level)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -102,7 +108,7 @@ func serve(ctx context.Context, dbURL string) error {
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort("", port),
-		Handler:           server.Handler(server.New(dbgen.New(pool))),
+		Handler:           logging.Requests(slog.Default(), server.Handler(server.New(dbgen.New(pool)))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
