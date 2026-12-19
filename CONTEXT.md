@@ -7,7 +7,7 @@ Aplikacija za upravljanje stambenim zajednicama u Srbiji: članstvo, prijava kva
 ### Zgrada i vlasništvo
 
 **Stambena zajednica (SZ)**:
-Pravno lice koje čine svi vlasnici posebnih delova jedne zgrade (ili ulaza). Osnovna jedinica kojoj sve u aplikaciji pripada.
+Pravno lice koje čine svi vlasnici posebnih delova jedne zgrade (ili ulaza). Osnovna jedinica kojoj sve u aplikaciji pripada. Prepoznaje se po matičnom broju iz registra; ista SZ ne može postojati dva puta.
 _Avoid_: zgrada, skupština stanara, kućni savet
 
 **Posebni deo**:
@@ -36,6 +36,9 @@ _Avoid_: nalog, user
 
 **Članstvo**:
 Veza korisnika sa posebnim delom u određenoj SZ. Korisnik može imati više članstava, u jednoj ili više SZ.
+
+**Prestanak članstva**:
+Kraj članstva, koji određuje upravnik ili sam član. Prestalo članstvo ostaje zabeleženo, sa datumom, uz glasove i prijave kvarova koji su dati na osnovu njega.
 _Avoid_: pripadnost
 
 **Vrsta članstva**:
@@ -46,11 +49,22 @@ _Avoid_: rola (za ovo značenje), stanar
 Izjava vlasnika da član domaćinstva ili zakupac ne sme da glasa umesto njega.
 
 **Upravnik**:
-Korisnik koji upravlja SZ: dodeljuje članstva, organizuje glasanja i sednice, obrađuje prijave kvarova. Jedan korisnik može biti upravnik u više SZ (profesionalni upravnik).
+Korisnik koji upravlja SZ: dodeljuje članstva, organizuje glasanja i sednice, obrađuje prijave kvarova. Svaka SZ u svakom trenutku ima tačno jednog upravnika. Upravnik može, ali ne mora, imati članstvo u toj SZ: biti upravnik ne daje pravo glasa. Jedan korisnik može biti upravnik u više SZ (profesionalni upravnik).
 _Avoid_: admin, predsednik skupštine
 
+**Primopredaja upravnika**:
+Prenos uloge upravnika jedne SZ sa jednog korisnika na drugog. Važi tek kad je novi upravnik prihvati; do tada je prethodni upravnik može povući. Posle primopredaje prethodni upravnik više nema prava upravnika u toj SZ. Kad prethodni upravnik nije dostupan, primopredaju sprovodi Operater na osnovu odluke skupštine.
+
+**Operater**:
+Onaj ko vodi aplikaciju. Odobrava zahteve za osnivanje SZ i nema nikakva prava unutar SZ.
+_Avoid_: superadmin, admin
+
+**Zahtev za osnivanje SZ**:
+Zahtev korisnika da osnuje jednu konkretnu SZ i postane njen upravnik. Operater ga odobrava ili odbija. Korisnik može podneti više zahteva, za različite SZ.
+_Avoid_: zahtev za upravnika
+
 **Pozivni kod**:
-Kod vezan za jedan posebni deo, kojim korisnik sam stiče članstvo u tom delu. Upravnik ga može poništiti.
+Kod vezan za jedan posebni deo i vrstu članstva, kojim korisnik sam stiče članstvo u tom delu. Važi za jednog korisnika i ističe posle određenog roka. Upravnik ga može poništiti.
 
 **Zahtev za članstvo**:
 Zahtev korisnika da dobije članstvo u posebnom delu, koji upravnik odobrava ili odbija.
@@ -102,8 +116,11 @@ Poziv na sednicu sa dnevnim redom koji se ističe u zajedničkom prostoru najman
 ### Kvarovi
 
 **Prijava kvara**:
-Prijava člana SZ da je zajednički deo neispravan. Kvarovi unutar posebnog dela nisu prijave kvara.
+Prijava člana SZ (bilo koje vrste članstva) ili upravnika da je nešto u zajedničkim delovima zgrade neispravno. Obično navodi zajednički deo; ako ga nema na spisku SZ, prijava ide bez njega. Kvarovi unutar posebnog dela nisu prijave kvara.
 _Avoid_: tiket, reklamacija
 
 **Status prijave**:
-Prijavljen, Viđen (upravnik je otvorio prijavu), U radu, Rešen ili Odbijen.
+Prijavljen, Viđen (upravnik je otvorio prijavu), U radu, Rešen ili Odbijen. Rešena prijava se ne otvara ponovo; ako se kvar vrati, pravi se nova prijava.
+
+**Duplikat**:
+Prijava kvara za kvar koji je već prijavljen i nije rešen. Upravnik je odbija i navodi postojeću prijavu.
