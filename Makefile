@@ -9,12 +9,14 @@ REDOCLY  := docker run --rm -v $(CURDIR)/api:/spec -w /spec redocly/cli:2.97.0
 
 -include $(ENV_FILE)
 DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
-export DATABASE_URL
+FIREBASE_AUTH_PORT ?= 9099
+FIREBASE_AUTH_EMULATOR_HOST ?= 127.0.0.1:$(FIREBASE_AUTH_PORT)
+export DATABASE_URL FIREBASE_AUTH_EMULATOR_HOST
 
-.PHONY: help gen gen-check lint test db-up db-down migrate migrate-status run
+.PHONY: help gen gen-check lint test up down migrate migrate-status seed seed-reset dev ci-seed
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 $(ENV_FILE):
 	cp deploy/.env.example $(ENV_FILE)
@@ -32,17 +34,26 @@ lint: ## Lint the OpenAPI spec and vet the Go code
 test: ## Run all backend tests (needs Docker for Postgres)
 	cd backend && go test ./...
 
-db-up: $(ENV_FILE) ## Start local Postgres
-	$(COMPOSE) up -d --wait postgres
+up: $(ENV_FILE) ## Start Postgres and the Firebase Auth Emulator (UI on http://127.0.0.1:4000)
+	$(COMPOSE) --profile dev up -d --build --wait
 
-db-down: ## Stop local Postgres (keeps data)
-	$(COMPOSE) down
+down: ## Stop the local containers (keeps the database)
+	$(COMPOSE) --profile dev down
 
-migrate: db-up ## Apply migrations to local Postgres
+migrate: up ## Apply migrations to local Postgres
 	cd backend && go run ./cmd/server migrate up
 
-migrate-status: db-up ## Show migration state of local Postgres
+migrate-status: up ## Show migration state of local Postgres
 	cd backend && go run ./cmd/server migrate status
 
-run: migrate ## Run the server against local Postgres
+seed: migrate ## Create the missing seed accounts and data (never deletes)
+	cd backend && go run ./cmd/seed
+
+seed-reset: migrate ## Delete all emulator accounts and table rows, then seed
+	cd backend && go run ./cmd/seed reset
+
+dev: seed ## Start everything, seed, and run the server (Ctrl-C keeps the containers)
 	cd backend && go run ./cmd/server
+
+ci-seed: migrate ## Seed, then seed again and fail if the second run created anything
+	cd backend && go run ./cmd/seed && go run ./cmd/seed check

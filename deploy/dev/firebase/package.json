@@ -1,0 +1,8 @@
+{
+  "name": "sz-app-firebase-emulator",
+  "private": true,
+  "description": "Firebase Auth Emulator for local development. Dependabot keeps firebase-tools current.",
+  "dependencies": {
+    "firebase-tools": "16.0.1"
+  }
+}

@@ -17,9 +17,33 @@ Aplikacija za stambene zajednice: članstvo, prijava kvarova, glasanje, sednice,
 | `deploy/`  | Docker Compose, Caddyfile, backup skripte      |
 | `docs/`    | ADR-ovi i ostala dokumentacija                 |
 
-## Lokalni rad
+## Lokalni razvoj
 
-Potrebni su Go i Docker. `make help` prikazuje sve komande; `make run` podiže Postgres, primenjuje migracije i pokreće server (`http://localhost:8080/health`).
+Potrebni su Go i Docker. `make help` prikazuje sve komande.
+
+`make dev` podiže Postgres i Firebase Auth Emulator, primenjuje migracije, pokreće seed i zatim server (`http://localhost:8080/health`). Posle Ctrl-C kontejneri ostaju da rade; gasi ih `make down`.
+
+- Emulator UI: <http://127.0.0.1:4000> (seed korisnici su pod *Authentication*). Firebase projekat je `demo-sz-app`, koji ne može da dođe do pravog Firebase-a.
+- Emulator sve drži samo u memoriji. Zato `make dev` uvek ponovo pokreće seed, a seed korisnici imaju fiksne UID-ove.
+- `make seed` pravi samo ono što nedostaje i ništa ne briše. `make seed-reset` briše sve korisnike u emulatoru i sve redove u bazi (šema ostaje), pa ponovo pokreće seed.
+- Seed radi samo nad lokalnom bazom i emulatorom: odbija da radi ako `DATABASE_URL` ili `FIREBASE_AUTH_EMULATOR_HOST` pokazuju van ovog računara.
+
+### Seed korisnici
+
+Za sada postoje samo u emulatoru (prijava); članstva i uloge dodaju issue-i koji ih uvode.
+
+| E-mail | Lozinka | Predstavlja |
+|---|---|---|
+| `operater@sz.test` | `lozinka123` | Operater: odobrava zahteve za osnivanje SZ |
+| `upravnik@sz.test` | `lozinka123` | Upravnik SZ |
+| `upravnik2@sz.test` | `lozinka123` | Drugi upravnik: primopredaja upravnika, upravnik više SZ |
+| `vlasnik@sz.test` | `lozinka123` | Vlasnik posebnog dela |
+| `suvlasnik@sz.test` | `lozinka123` | Drugi vlasnik istog posebnog dela, sa svojim udelom |
+| `clan@sz.test` | `lozinka123` | Član domaćinstva |
+| `zakupac@sz.test` | `lozinka123` | Zakupac |
+| `bezclanstva@sz.test` | `lozinka123` | Korisnik bez ijednog članstva |
+
+Nov feature dodaje svoje slučajeve kao scenario u `backend/internal/seed`, kroz isti servisni sloj kao API (vidi [CONTRIBUTING.md](CONTRIBUTING.md) › Kada je posao gotov).
 
 ## Licenca
 

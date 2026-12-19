@@ -17,3 +17,21 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Firebase Auth Emulator image for local development (deploy/dev/firebase).
+  - package-ecosystem: npm
+    directory: /deploy/dev/firebase
+    schedule:
+      interval: monthly
+    groups:
+      firebase:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /deploy/dev/firebase
+    schedule:
+      interval: monthly
+    ignore:
+      # Stay on the Node LTS line the image was written for.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
