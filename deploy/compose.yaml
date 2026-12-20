@@ -1,5 +1,5 @@
-# Local development. Only Postgres for now; the server's image and the
-# production setup come with #2.
+# Local development: Postgres, plus the Firebase Auth Emulator under the dev
+# profile (`make up`). The server's image and the production setup come with #2.
 name: sz-app
 
 services:
@@ -19,6 +19,25 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # Firebase Auth Emulator and Emulator UI, project demo-sz-app. Accounts live
+  # in memory only: `make dev` seeds them again after every restart.
+  firebase:
+    profiles: [dev]
+    build: dev/firebase
+    image: sz-app/firebase-emulator:dev
+    ports:
+      # The Emulator UI sends the browser to these ports as set in
+      # dev/firebase/firebase.json, so host and container ports are the same.
+      - "127.0.0.1:9099:9099"
+      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:4500:4500"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9099/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
 
 volumes:
   postgres:

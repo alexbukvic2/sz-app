@@ -6,6 +6,7 @@ on:
       - "backend/**"
       - "api/**"
       - "Makefile"
+      - "deploy/**"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
@@ -42,3 +43,27 @@ jobs:
 
       - name: Test
         run: make test
+
+  # Migrations on an empty database, then the seed twice; the second run fails
+  # if it creates anything. Fails as soon as the seed and the migrations disagree.
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools/go.sum
+
+      - name: Migrate and seed twice
+        run: make ci-seed
+
+      - name: Container logs
+        if: failure()
+        run: docker compose -f deploy/compose.yaml --env-file deploy/.env --profile dev logs
