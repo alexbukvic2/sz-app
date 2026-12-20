@@ -5,6 +5,7 @@ Aplikacija za stambene zajednice: članstvo, prijava kvarova, glasanje, sednice,
 - Rečnik pojmova: [CONTEXT.md](CONTEXT.md)
 - Arhitektonske odluke: [docs/adr/](docs/adr/)
 - Način rada (grane, commit-ovi, verzije): [CONTRIBUTING.md](CONTRIBUTING.md)
+- Produkcija (deploy, backup, alarmi): [deploy/README.md](deploy/README.md)
 
 ## Struktura
 

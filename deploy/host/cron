@@ -1,0 +1,8 @@
+# Installed as /etc/cron.d/sz-app (see deploy/README.md). Times are in the VM's
+# time zone, Europe/Belgrade. Output goes to the journal: journalctl -t sz-backup
+# The backup must finish before the 04:30 reboot window in unattended-upgrades.conf.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+0 3 * * *     ubuntu  /opt/sz-app/deploy/backup.sh 2>&1 | systemd-cat -t sz-backup
+*/15 * * * *  ubuntu  /opt/sz-app/deploy/disk-check.sh 2>&1 | systemd-cat -t sz-disk

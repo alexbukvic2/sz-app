@@ -44,6 +44,11 @@ jobs:
       - name: Test
         run: make test
 
+      # Main builds and pushes the arm64 image in backend-image.yml.
+      - name: Production image builds
+        if: github.event_name == 'pull_request'
+        run: docker build -t sz-app-backend:ci backend
+
   # Migrations on an empty database, then the seed twice; the second run fails
   # if it creates anything. Fails as soon as the seed and the migrations disagree.
   seed:

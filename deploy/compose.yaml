@@ -1,5 +1,5 @@
 # Local development: Postgres, plus the Firebase Auth Emulator under the dev
-# profile (`make up`). The server's image and the production setup come with #2.
+# profile (`make up`). Production is compose.prod.yaml (see README.md here).
 name: sz-app
 
 services:

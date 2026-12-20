@@ -1,0 +1,6 @@
+# The API, over HTTPS with an automatic Let's Encrypt certificate.
+# No `log` directive: Caddy writes no access log, so no client IPs.
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy server:8080
+}
