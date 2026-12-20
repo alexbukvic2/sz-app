@@ -26,6 +26,13 @@ chore(deploy): add nightly Postgres backup to R2
 
 Oblasti: `backend`, `mobile`, `web`, `api`, `deploy`, `docs`.
 
+## Logovanje
+
+- U logu nema ličnih podataka: e-mail, ime, adresa, tokeni i tela zahteva ne idu u log, samo ID-jevi i tehnička polja. Proverava se na review-u.
+- Svaki zahtev ostavlja jedan red sa request ID-jem (`X-Request-ID`), koji se nalazi i na svim ostalim redovima tog zahteva.
+- Nivo se bira kroz `LOG_LEVEL` (`debug`, `info`, `warn`, `error`). `debug` je u produkciji isključen, pa sve što može da sadrži vrednosti koje je klijent poslao ide samo na `debug`.
+- Log nije dokaz za glasanje. Dokaz je u bazi (Glas, Izvor glasa, Zapisnik).
+
 ## Verzije
 
 - SemVer, tag po komponenti: `backend/v0.1.0`, `mobile/v0.1.0`, `web/v0.1.0`.
