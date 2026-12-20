@@ -1,0 +1,49 @@
+name: backend-image
+
+# Builds the arm64 backend image for the Oracle VM and pushes it to GHCR:
+# every main build as ghcr.io/<repo>-backend:<commit SHA>, a backend/vX.Y.Z
+# tag also as :vX.Y.Z. Deploying stays manual (deploy/README.md).
+on:
+  push:
+    branches: [main]
+    tags: ["backend/v*"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-image.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: backend-image-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}-backend
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        run: |
+          tags=(-t "$IMAGE:$GITHUB_SHA")
+          if [[ "$GITHUB_REF" == refs/tags/backend/v* ]]; then
+            tags+=(-t "$IMAGE:${GITHUB_REF#refs/tags/backend/}")
+          fi
+          docker build "${tags[@]}" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            backend
+          docker push --all-tags "$IMAGE"
+          echo "Deploy with: ./deploy/deploy.sh $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

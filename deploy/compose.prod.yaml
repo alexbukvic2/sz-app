@@ -1,0 +1,81 @@
+# Production on the Oracle VM (see deploy/README.md). Reads deploy/.env, made
+# from prod.env.example. `docker compose -f deploy/compose.prod.yaml up -d`
+# runs the migrations first and starts the server only if they succeed.
+name: sz-app
+
+x-logging: &logging
+  # journald keeps the logs; retention is set in host/journald.conf (14 days).
+  driver: journald
+  options:
+    tag: "{{.Name}}"
+
+x-backend: &backend
+  image: ghcr.io/alexbukvic2/sz-app-backend:${BACKEND_IMAGE_TAG:?set BACKEND_IMAGE_TAG in deploy/.env}
+  environment:
+    # pgx takes the user and password from PGUSER/PGPASSWORD, so the password
+    # can hold any character.
+    DATABASE_URL: postgres://postgres:5432/${POSTGRES_DB}?sslmode=disable
+    PGUSER: ${POSTGRES_USER}
+    PGPASSWORD: ${POSTGRES_PASSWORD}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    # No published port: only the other services reach the database.
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/docker.
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    logging: *logging
+
+  # One-shot: applies pending migrations, then exits.
+  migrate:
+    <<: *backend
+    command: ["migrate", "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # No container healthcheck on /health: the spec says it must not drive restarts.
+  server:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # HTTPS in front of the server (see Caddyfile).
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - server
+    logging: *logging
+
+volumes:
+  postgres:
+  caddy_data:
+  caddy_config:
