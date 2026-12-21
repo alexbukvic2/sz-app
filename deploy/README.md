@@ -10,6 +10,7 @@ Backend i Postgres rade na jednom Oracle Cloud VM-u (Always Free, Ampere A1, arm
 | `deploy.sh` | Deploy jednog image taga, sa proverom `/health` |
 | `backup.sh` | Noćni backup: `pg_dump` → `age` → R2, ping na healthchecks.io |
 | `disk-check.sh` | Disk preko 80% → alarm preko healthchecks.io |
+| `cert-check.sh` | TLS sertifikat ističe za manje od 14 dana → alarm preko healthchecks.io |
 | `lib.sh` | Zajedničko za skripte: učitava `.env`, ping na healthchecks.io |
 | `host/` | Podešavanja samog VM-a (cron, journald, SSH, automatska ažuriranja) i `install.sh` koji ih postavlja |
 
@@ -50,6 +51,7 @@ docker compose -f deploy/compose.prod.yaml logs -f server
 journalctl -t sz-app-server-1 --since "1 hour ago"
 journalctl -t sz-backup        # noćni backup
 journalctl -t sz-disk          # provera diska
+journalctl -t sz-cert          # provera sertifikata
 ```
 
 ## Alarmi
@@ -59,7 +61,7 @@ Svi alarmi stižu na e-mail. Na telefonu: filter u mail aplikaciji koji za e-mai
 | Šta | Gde | Kada javlja |
 |---|---|---|
 | API ne radi | Better Stack, provera `/health` na 3 min | Odgovor nije 200 |
-| TLS sertifikat | Better Stack | 14 dana pre isteka |
+| TLS sertifikat | healthchecks.io `sz-app cert`, provera u 09:00 | Manje od 14 dana do isteka (Caddy ga obnavlja 30 dana ranije, pa to znači da obnova ne uspeva), ili ping ne stigne |
 | Backup | healthchecks.io `sz-app backup` | Skripta javi grešku, ili ping ne stigne do 05:00 |
 | Disk | healthchecks.io `sz-app disk` | Disk preko 80%, ili ping ne stigne 30 min (VM ne radi) |
 
@@ -77,17 +79,22 @@ Skripta nikad ne briše. Stare backup-e briše R2 lifecycle, a bucket lock spre�
 
 ### Vraćanje baze
 
-1. Na laptopu, sa privatnim ključem: preuzmi i dešifruj dump.
+1. Na laptopu, u privremenom folderu: preuzmi šifrovani dump preko VM-a (on ima rclone i R2 token, a fajl ostaje šifrovan) i dešifruj ga ključem iz password manager-a.
 
    ```sh
-   rclone copy r2:sz-app-backups/daily/<fajl>.dump.age .
-   age -d -i sz-app-backup.key <fajl>.dump.age > sz.dump
+   rclone ls r2:sz-app-backups                       # na VM-u: izaberi fajl
+   ssh sz-app 'rclone cat r2:sz-app-backups/daily/<fajl>.dump.age' > backup.dump.age
+   pbpaste > key.txt && chmod 600 key.txt            # ceo ključ kopiran iz password manager-a
+   age -d -i key.txt backup.dump.age > sz.dump
    ```
+
+   `no identity matched` znači da ključ ne odgovara javnom ključu u `.env`.
 
 2. Proba na praznoj bazi (radi se i posle prvog podešavanja):
 
    ```sh
    docker run -d --name restore-test -e POSTGRES_PASSWORD=test postgres:18
+   until docker exec restore-test pg_isready -U postgres -q; do sleep 1; done
    docker cp sz.dump restore-test:/tmp/sz.dump
    docker exec restore-test pg_restore -U postgres -d postgres --create --no-owner /tmp/sz.dump
    docker run --rm --network container:restore-test \
@@ -96,7 +103,7 @@ Skripta nikad ne briše. Stare backup-e briše R2 lifecycle, a bucket lock spre�
    docker rm -f restore-test
    ```
 
-   Sve migracije treba da budu `applied`.
+   Sve migracije treba da budu `applied`. Posle probe obriši privremeni folder, sa `key.txt`.
 
 3. Pravo vraćanje u produkciju: `scp sz.dump` na VM, pa:
 
@@ -113,17 +120,20 @@ Skripta nikad ne briše. Stare backup-e briše R2 lifecycle, a bucket lock spre�
 
 ## Prvo podešavanje
 
-Radi se jednom, ručno, ovim redom.
+Radi se jednom, ručno, ovim redom. Prvi put urađeno 21. 12. 2026.
 
 ### 1. VM u Oracle Cloud-u
 
-- *Compute › Instances › Create*: image **Canonical Ubuntu 24.04** (aarch64), shape **VM.Standard.A1.Flex**, 2 OCPU, 12 GB. Boot volume 100 GB (Always Free daje ukupno 200 GB). Dodaj svoj javni SSH ključ.
-- *Networking › Reserved public IPs*: rezerviši IP i dodeli ga VM-u, da DNS ne zavisi od restarta.
-- U security listi subneta dodaj ingress: TCP 80, TCP 443 i UDP 443 sa `0.0.0.0/0`. Port 22 već postoji.
+Nalog je Pay As You Go, a sve ispod je u Always Free okviru. Pre svega: *Billing › Budgets* sa iznosom 1 € i alarmom na e-mail. Budžet se proverava jednom u 24 h, pa alarm kasni do jednog dana.
+
+- Always Free daje najviše 2 VCN-a i ukupno 200 GB diska za **sve** VM-ove i boot volume-e u nalogu, i one koji nisu deo ovog projekta. Pre pravljenja proveri *Storage › Block Storage › Boot Volumes*.
+- VCN `sz-app-vcn` (`10.1.0.0/16`) sa internet gateway-em, rutom `0.0.0.0/0` na njega i javnim subnetom `sz-app-public` (`10.1.0.0/24`). U security listi ingress: TCP 22, TCP 80, TCP 443 i UDP 443 sa `0.0.0.0/0`. Ako se VCN briše: internet gateway ne može da se obriše dok ga ruta koristi, pa prvo isprazni route table.
+- *Compute › Instances › Create*: image **Canonical Ubuntu 24.04** (aarch64), shape **VM.Standard.A1.Flex**, 2 OCPU, 12 GB, boot volume 100 GB, subnet `sz-app-public`. Dodaj svoj javni SSH ključ (`~/.ssh/sz_app_oracle`; u `~/.ssh/config` host `sz-app`).
+- Rezervisani javni IP, da DNS ne zavisi od restarta: na instanci *Networking › VNIC › IP administration*, kod primarne privatne IP adrese *Edit* › **Reserved public IP**. Ephemeral IP mora prvo da se ukloni (*No public IP*), pa da se dodeli rezervisani.
 
 ### 2. Cloudflare DNS
 
-A zapis `api.staza` → rezervisani IP, **DNS only** (siva ikonica). Bez Cloudflare proxy-ja Caddy dobija svoj sertifikat, a Better Stack proverava baš njega.
+A zapis `api.staza` → rezervisani IP, **DNS only** (siva ikonica). Bez Cloudflare proxy-ja Caddy sam dobija i obnavlja sertifikat.
 
 ### 3. VM
 
@@ -140,34 +150,53 @@ sudo netfilter-persistent save
 
 sudo apt update && sudo apt -y upgrade
 sudo apt -y install git age rclone unattended-upgrades
+ls /var/run/reboot-required 2>/dev/null && sudo reboot
 ```
 
-Docker Engine i Compose plugin iz Docker-ovog apt repoa, po <https://docs.docker.com/engine/install/ubuntu/>, pa:
+Docker Engine i Compose plugin iz Docker-ovog apt repoa (<https://docs.docker.com/engine/install/ubuntu/>):
 
 ```sh
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt update
+sudo apt -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
 sudo usermod -aG docker ubuntu     # odjavi se i ponovo prijavi
 sudo git clone https://github.com/alexbukvic2/sz-app.git /opt/sz-app
 sudo chown -R ubuntu:ubuntu /opt/sz-app
 ```
 
+Posle instalacije Dockera **nikad** `sudo netfilter-persistent save`: sačuvao bi i Docker-ova pravila, koja Docker sam pravi pri svakom startu.
+
 ### 4. Ključ za šifrovanje backup-a
 
-Na laptopu, ne na VM-u:
+Na laptopu, ne na VM-u (`brew install age`):
 
 ```sh
+mkdir ~/sz-key && cd ~/sz-key
 age-keygen -pq=false -o sz-app-backup.key    # stariji age (< 1.3) nema -pq: izostavi ga
+age-keygen -y sz-app-backup.key              # javni ključ, za .env
+cd ~ && rm -r ~/sz-key                       # tek pošto je ključ u password manager-u
 ```
 
-Ubuntu 24.04 ima `age` 1.1.1, koji ne zna post-kvantne ključeve (`age1pq1...`), pa ključ mora biti klasičan: javni ključ počinje sa `age1`, a ne `age1pq1`. Ceo fajl ide u password manager, plus odštampan primerak. Javni ključ ide u `.env` (korak 7), a fajl sa laptopa se briše.
+Ubuntu 24.04 ima `age` 1.1.1, koji ne zna post-kvantne ključeve (`age1pq1...`), pa ključ mora biti klasičan: javni ključ počinje sa `age1`, a ne `age1pq1`. Ceo fajl ide u password manager, plus odštampan primerak. Privatni ključ (`AGE-SECRET-KEY-1...`) se ne lepi nigde drugde, ni u chat; ako se to desi, napravi novi ključ.
 
 ### 5. R2
 
-U Cloudflare dashboard-u, *R2*:
+U Cloudflare dashboard-u, *R2 Object Storage*:
 
-- Bucket `sz-app-backups`.
-- *Settings › Object lifecycle rules*: po jedno pravilo za `daily/`, `weekly/` i `monthly/`, koje briše objekte posle 8, 35 i 190 dana.
+- Bucket `sz-app-backups`, location hint *Eastern Europe (EEUR)*.
+- *Settings › Object lifecycle rules*: pravila `daily`, `weekly` i `monthly` za prefikse `daily/`, `weekly/` i `monthly/`, koja brišu objekte posle 8, 35 i 190 dana.
 - *Settings › Bucket lock rules*: za iste prefikse, zadržavanje 7, 34 i 189 dana.
-- *Manage API tokens › Create*: **Object Read & Write**, samo za bucket `sz-app-backups`. Zapiši Access Key ID, Secret i endpoint `https://<account id>.r2.cloudflarestorage.com`.
+- *Manage API tokens › Create Account API token* `sz-app-backup-vm`: **Object Read & Write**, samo za bucket `sz-app-backups`. Secret se vidi samo jednom.
 
 Na VM-u, u editoru (ne kroz komandnu liniju, da ključ ne ostane u istoriji) `~/.config/rclone/rclone.conf`, sa `chmod 600`:
 
@@ -179,37 +208,57 @@ access_key_id = <Access Key ID>
 secret_access_key = <Secret>
 endpoint = https://<account id>.r2.cloudflarestorage.com
 acl = private
+no_head = true
 ```
 
-### 6. healthchecks.io i Better Stack
+`no_head = true` je obavezan: zbog bucket lock-a R2 vraća verziju objekta, a rclone 1.60 iz Ubuntu-a posle upload-a proverava `HEAD ?versionId=...`, što R2 odbija sa `501 Not Implemented`. Integritet i dalje čuva `Content-MD5` uz upload.
 
-- healthchecks.io: check `sz-app backup` (schedule `0 3 * * *`, Europe/Belgrade, grace 2 h) i `sz-app disk` (period 15 min, grace 15 min). Ping URL-ovi idu u `.env`. Integracija: e-mail.
-- Better Stack Uptime: monitor `https://api.staza.hexagonon.net/health`, „URL becomes unavailable", provera na 3 min, SSL alarm 14 dana pre isteka, e-mail.
+Provera (prefiks `test/` nije zaključan):
+
+```sh
+echo proba | rclone rcat --s3-no-check-bucket r2:sz-app-backups/test/proba.txt
+rclone ls r2:sz-app-backups
+rclone delete r2:sz-app-backups/test
+```
+
+### 6. healthchecks.io
+
+Projekat `sz-app`, integracija: e-mail. Tri provere:
+
+| Provera | Raspored | Grace |
+|---|---|---|
+| `sz-app backup` | Cron `0 3 * * *`, Europe/Belgrade | 2 h |
+| `sz-app disk` | Simple, 15 min | 15 min |
+| `sz-app cert` | Simple, 1 dan | 1 h |
+
+Ping URL-ovi idu u `.env` (korak 7). Nova provera ne šalje alarme dok ne stigne prvi ping.
 
 ### 7. `.env` i prvi deploy
 
 ```sh
+cd /opt/sz-app/deploy
+cp prod.env.example .env && chmod 600 .env
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -base64 32)|" .env
+nano .env       # BACKUP_AGE_RECIPIENT i HC_*_URL; BACKEND_IMAGE_TAG upisuje deploy.sh
 cd /opt/sz-app
-cp deploy/prod.env.example deploy/.env && chmod 600 deploy/.env
-openssl rand -base64 32            # lozinka za POSTGRES_PASSWORD
-```
-
-Popuni `deploy/.env`. Image se pravi kad prvi commit koji dira `backend/` stigne na `main`. Posle prvog builda u GitHub-u, *Packages › sz-app-backend › Package settings › Change visibility › Public*, da VM može da ga povuče bez tokena. Zatim:
-
-```sh
 ./deploy/deploy.sh <commit SHA>
 ```
+
+Lozinka baze se ne čuva drugde: backup se vraća i u bazu sa novom lozinkom. Image (`ghcr.io/alexbukvic2/sz-app-backend`) je javan, pa VM ne treba GHCR token. Pri prvom deploy-u Caddy 10–30 s dobija sertifikat, pa prve provere `/health` ne uspevaju.
+
+Zatim Better Stack Uptime (tek sada, da odmah ne javi pad): monitor `https://api.staza.hexagonon.net/health`, „URL becomes unavailable", provera na 3 min, e-mail. Alarm za istek sertifikata i domena besplatan plan nema; sertifikat pokriva `cert-check.sh`.
 
 ### 8. Podešavanja VM-a, cron i provere
 
 ```sh
 sudo /opt/sz-app/deploy/host/install.sh   # SSH samo ključem, journald, ažuriranja, cron
 /opt/sz-app/deploy/backup.sh              # prvi backup odmah; u healthchecks.io treba da bude zelen
+/opt/sz-app/deploy/cert-check.sh          # i `sz-app cert` postaje zelen
 ```
 
-Pre odjave proveri iz drugog terminala da prijava ključem i dalje radi.
+Pre odjave proveri iz drugog terminala da prijava ključem i dalje radi (`ssh sz-app true`).
 
 - R2 ključ ne može da obriše backup: `rclone deletefile r2:sz-app-backups/daily/<fajl>` mora da padne sa `ObjectLockedByBucketPolicy` (409).
 - Proba vraćanja: *Backup › Vraćanje baze*, koraci 1 i 2.
-- Better Stack: monitor je zelen i prikazuje datum isteka sertifikata.
-- Spolja: `curl -i https://api.staza.hexagonon.net/health` vraća 200, a Postgres nije dostupan spolja (`nc -zv <IP> 5432` ne uspeva).
+- Better Stack: monitor je zelen.
+- Spolja: `curl -i https://api.staza.hexagonon.net/health` vraća 200, `http://` preusmerava na `https://`, a Postgres i server nisu dostupni spolja (`nc -zv <IP> 5432` i `8080` ne uspevaju).

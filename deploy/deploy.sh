@@ -14,13 +14,15 @@ echo "current tag: ${prev:-<none>}"
 
 git pull --ff-only
 sed -i "s/^BACKEND_IMAGE_TAG=.*/BACKEND_IMAGE_TAG=$tag/" .env
+# lib.sh exported the old tag, and compose prefers the environment over .env.
+export BACKEND_IMAGE_TAG=$tag
 
 compose=(docker compose -f compose.prod.yaml)
 "${compose[@]}" pull migrate server
 "${compose[@]}" up -d --remove-orphans
 
 for _ in {1..30}; do
-  if curl -fsS -m 5 "https://$API_DOMAIN/health"; then
+  if curl -fs -m 5 "https://$API_DOMAIN/health"; then
     echo; echo "deployed $tag (rollback: ./deploy/deploy.sh $prev)"
     exit 0
   fi

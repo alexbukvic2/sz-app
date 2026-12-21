@@ -6,3 +6,4 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 0 3 * * *     ubuntu  /opt/sz-app/deploy/backup.sh 2>&1 | systemd-cat -t sz-backup
 */15 * * * *  ubuntu  /opt/sz-app/deploy/disk-check.sh 2>&1 | systemd-cat -t sz-disk
+0 9 * * *     ubuntu  /opt/sz-app/deploy/cert-check.sh 2>&1 | systemd-cat -t sz-cert
