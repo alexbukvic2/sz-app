@@ -26,13 +26,20 @@ cd /opt/sz-app
 ./deploy/deploy.sh <commit SHA ili vX.Y.Z>
 ```
 
-Skripta čeka dok drugi deploy (iz CI-ja ili ručni) ne završi, najviše 10 minuta. Zatim povlači repo i image backenda, pokreće `up -d` (prvo migracije, pa server), tek tada upisuje tag u `deploy/.env` i čeka da `/health` vrati 200. Na kraju, i kad ne uspe, ispiše komandu za vraćanje na prethodni tag.
+Skripta čeka dok drugi deploy (iz CI-ja ili ručni) ne završi, najviše 10 minuta. Zatim povlači repo i image backenda, pokreće `up -d` (prvo migracije, pa server) i čeka da `/health` vrati 200. Tek tada upisuje novi tag u `deploy/.env`. Ručni deploy se pokreće kao `ubuntu`, ne sa `sudo`.
 
-Ako ne uspe povlačenje ili migracija, server se ne menja: radi prethodna verzija, a `.env` i dalje navodi njen tag. Ako `up -d` padne pošto su migracije prošle, ili ne uspe tek provera `/health`, nova verzija možda već radi; skripta to napiše, a vraća se ručno. Ručni deploy se pokreće kao `ubuntu`, ne sa `sudo`.
+Kad deploy ne uspe, poslednji red ispisa kaže šta sada radi:
+
+- Ne uspe povlačenje repoa ili image-a: ništa se nije promenilo.
+- Ne uspe `up -d` ili provera `/health`: skripta sama ponovo pokrene prethodni tag i proveri njegov `/health` (automatsko vraćanje). Šema se ne vraća: migracije moraju da rade i sa prethodnom verzijom servera ([ADR 0005](../docs/adr/0005-migracije-kompatibilne-unazad.md)). Stari image pri vraćanju ne vidi nove migracije, pa njegov `migrate up` ništa ne radi.
+- Ne uspe ni vraćanje: API možda ne radi; ispis sadrži `docker compose ps`, a popravlja se ručno.
+- Prvi deploy nema na šta da se vrati.
+
+Ručno vraćanje na neku stariju verziju je isto kao deploy: `./deploy/deploy.sh <stariji tag>`.
 
 Ako je deploy doneo izmenu u `deploy/host/`, ponovo pokreni `sudo ./deploy/host/install.sh`.
 
-Migracije se ne vraćaju same. Vraćanje na stariji image posle migracije koja menja postojeće tabele mora da se proveri pre deploy-a.
+Migracije se ne vraćaju, ni automatski ni ručno. Svaka mora da radi sa verzijom servera koja je u produkciji (ADR 0005); vraćanje preko više verzija unazad treba proveriti pre pokretanja.
 
 ### Ažuriranje Postgres-a i Caddy-ja
 
@@ -52,7 +59,7 @@ Posle svakog image-a sa `main`-a, job `deploy` u `.github/workflows/backend-imag
 - Deploy-uje se samo kad push na `main` dira `backend/` ili sam workflow. Izmena samo u `deploy/` stiže na VM sa sledećim deploy-em (`git pull`); odmah: ručno `./deploy/deploy.sh <trenutni tag>`.
 - Dva deploy-a ne idu istovremeno. U GitHub-u `backend-image` sa `main`-a radi jedan po jedan: novi čeka, a od više njih koji čekaju ostaje samo najnoviji (ostali se otkazuju, pa njihov image se ni ne pravi). Na VM-u ih čuva lock koji deli i ručni deploy.
 - Deploy na VM-u ne zavisi od SSH veze: ako se job otkaže ili veza pukne, deploy se završi, a njegov ispis ostaje u `/tmp/sz-deploy.*`.
-- Neuspeo deploy obara workflow. U *Summary* job-a su poslednji redovi ispisa sa VM-a: da li prethodna verzija i dalje radi i komanda za vraćanje (`rollback: ./deploy/deploy.sh <tag>`), koja se pokreće ručno na VM-u. Vraćanje nije automatsko.
+- Neuspeo deploy obara workflow, i kad je automatsko vraćanje uspelo. U *Summary* job-a su poslednji redovi ispisa sa VM-a, a poslednji kaže šta sada radi (*Deploy i vraćanje*).
 - Ponovno pokretanje starog `backend-image` run-a u *Actions* ponovo deploy-uje **njegov** commit, tj. vraća stariju verziju.
 - Ručni deploy i vraćanje rade kao i ranije (*Deploy i vraćanje*).
 

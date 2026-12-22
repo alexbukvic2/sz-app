@@ -103,7 +103,7 @@ jobs:
               tail -n 40 deploy.log
               echo '```'
               echo
-              echo "The output says whether the previous version is still running. To roll back, run the \`rollback:\` command from it on the VM. If the connection dropped, the deploy goes on: its log is in /tmp/sz-deploy.* on the VM."
+              echo "The last line says what is running now: nothing changed, the previous version was started again (automatic rollback), or the rollback failed too and the API may be down. The schema is never rolled back (docs/adr/0005). If the connection dropped, the deploy goes on: its log is in /tmp/sz-deploy.* on the VM."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::deploy of $GITHUB_SHA failed: $(grep -E 'failed|refused' deploy.log | tail -n 1 || echo 'see the job summary')"
           fi

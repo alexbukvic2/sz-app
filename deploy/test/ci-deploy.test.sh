@@ -11,7 +11,7 @@ cp "$src" "$dir/ci-deploy.sh"
 cat > "$dir/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$(dirname "$0")/called"
-echo "rollback: from the stub"
+echo "output from the stub"
 exit "${STUB_EXIT:-0}"
 STUB
 chmod +x "$dir/deploy.sh" "$dir/ci-deploy.sh"
@@ -41,7 +41,7 @@ check "deploys a full commit SHA" '[[ $status == 0 && $called == "$sha" ]]'
 
 STUB_EXIT=1 run "$sha"
 check "fails when the deploy fails" '[[ $status != 0 && $called == "$sha" ]]'
-check "passes on the deploy output" '[[ $output == *"rollback: from the stub"* ]]'
+check "passes on the deploy output" '[[ $output == *"output from the stub"* ]]'
 
 for bad in - "" "${sha:0:39}" "${sha}0" "0123456789ABCDEF0123456789ABCDEF01234567" "v0.1.0" "$sha; id" "$sha id" "$(printf '%s\nid' "$sha")" "bash" "../deploy.sh $sha"; do
   run "$bad"
