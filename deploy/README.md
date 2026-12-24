@@ -8,13 +8,14 @@ Backend i Postgres rade na jednom Oracle Cloud VM-u (Always Free, Ampere A1, arm
 | `Caddyfile` | HTTPS i prosleđivanje na `server:8080`; bez access loga (nema IP adresa) |
 | `prod.env.example` | Šablon za `deploy/.env` na VM-u |
 | `deploy.sh` | Deploy jednog image taga, sa proverom `/health` |
+| `ci-deploy.sh` | Jedino što CI ključ sme da pokrene na VM-u: proveri SHA i pozove `deploy.sh` |
 | `backup.sh` | Noćni backup: `pg_dump` → `age` → R2, ping na healthchecks.io |
 | `disk-check.sh` | Disk preko 80% → alarm preko healthchecks.io |
 | `cert-check.sh` | TLS sertifikat ističe za manje od 14 dana → alarm preko healthchecks.io |
 | `lib.sh` | Zajedničko za skripte: učitava `.env`, ping na healthchecks.io |
 | `host/` | Podešavanja samog VM-a (cron, journald, SSH, automatska ažuriranja) i `install.sh` koji ih postavlja |
 
-Image backenda pravi CI (`.github/workflows/backend-image.yml`) na svaki push na `main` koji dira `backend/`: `ghcr.io/alexbukvic2/sz-app-backend:<commit SHA>`, a za tag `backend/vX.Y.Z` i `:vX.Y.Z`. Deploy je ručan.
+Image backenda pravi CI (`.github/workflows/backend-image.yml`) na svaki push na `main` koji dira `backend/`: `ghcr.io/alexbukvic2/sz-app-backend:<commit SHA>`, a za tag `backend/vX.Y.Z` i `:vX.Y.Z`. Image sa `main`-a isti workflow odmah deploy-uje na VM (*Automatski deploy*); tag `vX.Y.Z` se deploy-uje ručno.
 
 ## Deploy i vraćanje
 
@@ -25,11 +26,20 @@ cd /opt/sz-app
 ./deploy/deploy.sh <commit SHA ili vX.Y.Z>
 ```
 
-Skripta povlači repo, upisuje tag u `deploy/.env`, povlači image backenda, pokreće `up -d` (prvo migracije, pa server) i čeka da `/health` vrati 200. Na kraju ispiše komandu za vraćanje na prethodni tag.
+Skripta čeka dok drugi deploy (iz CI-ja ili ručni) ne završi, najviše 10 minuta. Zatim povlači repo i image backenda, pokreće `up -d` (prvo migracije, pa server) i čeka da `/health` vrati 200. Tek tada upisuje novi tag u `deploy/.env`. Ručni deploy se pokreće kao `ubuntu`, ne sa `sudo`.
+
+Kad deploy ne uspe, poslednji red ispisa kaže šta sada radi:
+
+- Ne uspe povlačenje repoa ili image-a: ništa se nije promenilo.
+- Ne uspe `up -d` ili provera `/health`: skripta sama ponovo pokrene prethodni tag i proveri njegov `/health` (automatsko vraćanje). Šema se ne vraća: migracije moraju da rade i sa prethodnom verzijom servera ([ADR 0005](../docs/adr/0005-migracije-kompatibilne-unazad.md)). Stari image pri vraćanju ne vidi nove migracije, pa njegov `migrate up` ništa ne radi.
+- Ne uspe ni vraćanje: API možda ne radi; ispis sadrži `docker compose ps`, a popravlja se ručno.
+- Prvi deploy nema na šta da se vrati.
+
+Ručno vraćanje na neku stariju verziju je isto kao deploy: `./deploy/deploy.sh <stariji tag>`.
 
 Ako je deploy doneo izmenu u `deploy/host/`, ponovo pokreni `sudo ./deploy/host/install.sh`.
 
-Migracije se ne vraćaju same. Vraćanje na stariji image posle migracije koja menja postojeće tabele mora da se proveri pre deploy-a.
+Migracije se ne vraćaju, ni automatski ni ručno. Svaka mora da radi sa verzijom servera koja je u produkciji (ADR 0005); vraćanje preko više verzija unazad treba proveriti pre pokretanja.
 
 ### Ažuriranje Postgres-a i Caddy-ja
 
@@ -41,6 +51,69 @@ docker compose -f deploy/compose.prod.yaml up -d
 ```
 
 Nova glavna verzija Postgres-a (npr. 19) traži dump i restore, ne samo novi image.
+
+## Automatski deploy
+
+Posle svakog image-a sa `main`-a, job `deploy` u `.github/workflows/backend-image.yml` se SSH-om poveže na VM kao `ubuntu` i pošalje commit SHA. Ključ za to u `authorized_keys` sme da pokrene samo `deploy/ci-deploy.sh`: skripta prihvata samo pun commit SHA i poziva `deploy.sh`, sve ostalo odbija. Bez terminala, prosleđivanja portova i agenta (`restrict`).
+
+- Deploy-uje se samo kad push na `main` dira `backend/` ili sam workflow. Izmena samo u `deploy/` stiže na VM sa sledećim deploy-em (`git pull`); odmah: ručno `./deploy/deploy.sh <trenutni tag>`.
+- Dva deploy-a ne idu istovremeno. U GitHub-u `backend-image` sa `main`-a radi jedan po jedan: novi čeka, a od više njih koji čekaju ostaje samo najnoviji (ostali se otkazuju, pa njihov image se ni ne pravi). Na VM-u ih čuva lock koji deli i ručni deploy.
+- Deploy na VM-u ne zavisi od SSH veze: ako se job otkaže ili veza pukne, deploy se završi, a njegov ispis ostaje u `/tmp/sz-deploy.*`.
+- Neuspeo deploy obara workflow, i kad je automatsko vraćanje uspelo. U *Summary* job-a su poslednji redovi ispisa sa VM-a, a poslednji kaže šta sada radi (*Deploy i vraćanje*).
+- Ponovno pokretanje starog `backend-image` run-a u *Actions* ponovo deploy-uje **njegov** commit, tj. vraća stariju verziju.
+- Ručni deploy i vraćanje rade kao i ranije (*Deploy i vraćanje*).
+
+### Privremeno isključivanje
+
+```sh
+gh variable set AUTO_DEPLOY --body off -R alexbukvic2/sz-app   # isključi
+gh variable delete AUTO_DEPLOY -R alexbukvic2/sz-app           # ponovo uključi
+```
+
+Image se i dalje pravi, a job `deploy` je *skipped*; deploy se tada radi ručno. Već pokrenut deploy ovo ne zaustavlja. Da CI potpuno izgubi pristup VM-u: na VM-u obriši red `sz-app-ci-deploy` iz `~/.ssh/authorized_keys`.
+
+### Podešavanje ključa
+
+Radi se jednom (i pri zameni ključa). Na laptopu, u privremenom folderu:
+
+```sh
+mkdir ~/sz-ci-key && cd ~/sz-ci-key
+ssh-keygen -t ed25519 -N '' -C sz-app-ci-deploy -f sz-app-ci-deploy
+cat sz-app-ci-deploy.pub
+```
+
+Na VM-u, u editoru, u `~/.ssh/authorized_keys` dodaj **jedan** red: opcije, pa ceo javni ključ.
+
+```text
+restrict,command="/opt/sz-app/deploy/ci-deploy.sh" ssh-ed25519 AAAA... sz-app-ci-deploy
+```
+
+Javni ključ VM-a, da CI ne veruje bilo kom serveru na tom imenu (na VM-u):
+
+```sh
+echo "api.staza.hexagonon.net $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+```
+
+Nazad na laptopu: environment `production` sa deploy-em samo sa `main`-a, pa ključ i host key u GitHub:
+
+```sh
+gh api -X PUT repos/alexbukvic2/sz-app/environments/production \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/alexbukvic2/sz-app/environments/production/deployment-branch-policies -f name=main
+gh secret set DEPLOY_SSH_KEY --env production -R alexbukvic2/sz-app < sz-app-ci-deploy
+gh variable set DEPLOY_KNOWN_HOSTS -R alexbukvic2/sz-app --body 'api.staza.hexagonon.net ssh-ed25519 AAAA...'
+```
+
+Provera da ključ ne može ništa drugo (oba moraju da ispišu `refused: expected a full commit SHA`):
+
+```sh
+ssh -i sz-app-ci-deploy -o IdentitiesOnly=yes ubuntu@api.staza.hexagonon.net
+ssh -i sz-app-ci-deploy -o IdentitiesOnly=yes ubuntu@api.staza.hexagonon.net 'cat deploy/.env'
+cd ~ && rm -r ~/sz-ci-key
+```
+
+Privatni ključ postoji samo u GitHub secret-u; za novi ključ ponovi ove korake i obriši stari red iz `authorized_keys`. Prvi automatski deploy stiže sa sledećim push-em na `main` koji dira `backend/`; da se proveri odmah, ponovo pokreni **najnoviji** `backend-image` run sa `main`-a.
 
 ## Logovi
 
@@ -262,3 +335,7 @@ Pre odjave proveri iz drugog terminala da prijava ključem i dalje radi (`ssh sz
 - Proba vraćanja: *Backup › Vraćanje baze*, koraci 1 i 2.
 - Better Stack: monitor je zelen.
 - Spolja: `curl -i https://api.staza.hexagonon.net/health` vraća 200, `http://` preusmerava na `https://`, a Postgres i server nisu dostupni spolja (`nc -zv <IP> 5432` i `8080` ne uspevaju).
+
+### 9. Automatski deploy
+
+*Automatski deploy › Podešavanje ključa*.

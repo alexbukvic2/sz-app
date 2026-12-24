@@ -2,7 +2,8 @@ name: backend-image
 
 # Builds the arm64 backend image for the Oracle VM and pushes it to GHCR:
 # every main build as ghcr.io/<repo>-backend:<commit SHA>, a backend/vX.Y.Z
-# tag also as :vX.Y.Z. Deploying stays manual (deploy/README.md).
+# tag also as :vX.Y.Z. A main build is then deployed on the VM, unless the
+# AUTO_DEPLOY variable is "off" (deploy/README.md › Automatski deploy).
 on:
   push:
     branches: [main]
@@ -46,4 +47,64 @@ jobs:
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             backend
           docker push --all-tags "$IMAGE"
-          echo "Deploy with: ./deploy/deploy.sh $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_REF" == refs/tags/backend/v* ]]; then
+            echo "Deploy with: ./deploy/deploy.sh ${GITHUB_REF#refs/tags/backend/}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The CI key may only run deploy/ci-deploy.sh on the VM, which takes the
+  # commit SHA as its only input. One deploy at a time: here through the
+  # concurrency groups (main runs of this workflow already go one by one; the
+  # job group keeps it so if that changes), on the VM through a lock shared
+  # with manual deploys.
+  deploy:
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.AUTO_DEPLOY != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {}
+    environment:
+      name: production
+      url: https://api.staza.hexagonon.net/health
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: api.staza.hexagonon.net
+    steps:
+      - name: Deploy on the VM
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [[ -z $SSH_KEY || -z $KNOWN_HOSTS ]]; then
+            echo "::error::DEPLOY_SSH_KEY or DEPLOY_KNOWN_HOSTS is not set (deploy/README.md › Automatski deploy)"
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          set +e
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "ubuntu@$DEPLOY_HOST" "$GITHUB_SHA" 2>&1 | tee deploy.log
+          status=${PIPESTATUS[0]}
+          set -e
+
+          if (( status == 0 )); then
+            echo "Deployed \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### Deploy failed (exit $status)"
+              echo
+              echo "Output on the VM:"
+              echo
+              echo '```'
+              tail -n 40 deploy.log
+              echo '```'
+              echo
+              echo "The last line says what is running now: nothing changed, the previous version was started again (automatic rollback), or the rollback failed too and the API may be down. The schema is never rolled back (docs/adr/0005). If the connection dropped, the deploy goes on: its log is in /tmp/sz-deploy.* on the VM."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::deploy of $GITHUB_SHA failed: $(grep -E 'failed|refused' deploy.log | tail -n 1 || echo 'see the job summary')"
+          fi
+          exit "$status"

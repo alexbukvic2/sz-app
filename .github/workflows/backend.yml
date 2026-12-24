@@ -49,6 +49,20 @@ jobs:
         if: github.event_name == 'pull_request'
         run: docker build -t sz-app-backend:ci backend
 
+  deploy-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Forced command of the CI deploy key
+        run: bash deploy/test/ci-deploy.test.sh
+
+      - name: Deploy and automatic rollback
+        run: bash deploy/test/deploy.test.sh
+
   # Migrations on an empty database, then the seed twice; the second run fails
   # if it creates anything. Fails as soon as the seed and the migrations disagree.
   seed:
